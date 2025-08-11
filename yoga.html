@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Yoga Pose Tracker</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Segoe UI', sans-serif;
+      background-color: #fffaf0;
+    }
+
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+    }
+
+    #poseName, #feedbackBox, #benefitsBox {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.6);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 12px;
+      z-index: 10;
+      text-align: center;
+    }
+
+    #poseName {
+      top: 4%;
+      font-size: 1.8rem;
+      background-color: #6b8e23;
+    }
+
+    #feedbackBox {
+      top: 11%;
+      font-size: 1.2rem;
+      background-color: #228b22;
+    }
+
+    #benefitsBox {
+      bottom: 4%;
+      background: rgba(255,255,255,0.95);
+      color: #222;
+      font-size: 1rem;
+      max-width: 90%;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+    }
+
+    #goBack {
+      position: absolute;
+      top: 4%;
+      left: 4%;
+      z-index: 20;
+      background: #6b8e23;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 1rem;
+    }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+</head>
+<body>
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+  <div id="goBack" onclick="window.location.href='index.html'">⬅ Go Back</div>
+  <div id="poseName">Loading...</div>
+  <div id="feedbackBox">Detecting...</div>
+  <div id="benefitsBox"></div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const poseNameBox = document.getElementById("poseName");
+    const feedbackBox = document.getElementById("feedbackBox");
+    const benefitsBox = document.getElementById("benefitsBox");
+
+    const yogaPose = new URLSearchParams(window.location.search).get('pose')?.toLowerCase() || 'tadasana';
+
+    const poseBenefits = {
+      tadasana: "🌄 Tadasana (Mountain Pose) improves posture, balance, and focus.",
+      vrikshasana: "🌳 Vrikshasana (Tree Pose) enhances stability, concentration, and leg strength.",
+      bhujangasana: "🐍 Bhujangasana (Cobra Pose) strengthens the spine and opens the chest.",
+      adhomukha: "🐶 Adho Mukha Svanasana (Downward Dog) stretches and energizes the whole body.",
+      trikonasana: "🔺 Trikonasana (Triangle Pose) increases flexibility and strengthens the legs.",
+    };
+
+    function getAngle(p1, p2, p3) {
+      const radians = Math.atan2(p3.y - p2.y, p3.x - p2.x) - Math.atan2(p1.y - p2.y, p1.x - p2.x);
+      let angle = Math.abs(radians * 180.0 / Math.PI);
+      if (angle > 180) angle = 360 - angle;
+      return angle;
+    }
+
+    async function setupCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      });
+
+      video.srcObject = stream;
+      return new Promise(resolve => {
+        video.onloadedmetadata = () => resolve(video);
+      });
+    }
+
+    function drawKeypoints(keypoints) {
+      keypoints.forEach(kp => {
+        if (kp.score > 0.5) {
+          ctx.beginPath();
+          ctx.arc(kp.x, kp.y, 6, 0, 2 * Math.PI);
+          ctx.fillStyle = "blue";
+          ctx.fill();
+        }
+      });
+    }
+
+    function drawSkeleton(keypoints) {
+      const connections = [
+        [0, 1], [1, 3], [0, 2], [2, 4],
+        [5, 7], [7, 9], [6, 8], [8, 10],
+        [5, 6], [5, 11], [6, 12],
+        [11, 13], [13, 15], [12, 14], [14, 16],
+        [11, 12]
+      ];
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 2;
+      connections.forEach(([i, j]) => {
+        if (keypoints[i].score > 0.5 && keypoints[j].score > 0.5) {
+          ctx.beginPath();
+          ctx.moveTo(keypoints[i].x, keypoints[i].y);
+          ctx.lineTo(keypoints[j].x, keypoints[j].y);
+          ctx.stroke();
+        }
+      });
+    }
+
+    function givePoseFeedback(keypoints) {
+      const leftShoulder = keypoints[5];
+      const rightShoulder = keypoints[6];
+      const leftHip = keypoints[11];
+      const rightHip = keypoints[12];
+
+      const shoulderDistance = Math.abs(leftShoulder.x - rightShoulder.x);
+      const hipDistance = Math.abs(leftHip.x - rightHip.x);
+
+      const alignment = Math.abs(shoulderDistance - hipDistance);
+
+      if (alignment < 40) {
+        feedbackBox.textContent = "✅ Pose held steady!";
+        feedbackBox.style.backgroundColor = "#2e8b57";
+      } else {
+        feedbackBox.textContent = "⚠️ Misalignment detected";
+        feedbackBox.style.backgroundColor = "#b22222";
+      }
+    }
+
+    async function init() {
+      await setupCamera();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      const detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
+        modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+      });
+
+      poseNameBox.textContent = yogaPose.toUpperCase();
+      benefitsBox.textContent = poseBenefits[yogaPose] || "Take a deep breath and hold your pose.";
+
+      async function yogaLoop() {
+        const poses = await detector.estimatePoses(video);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (poses.length > 0) {
+          const keypoints = poses[0].keypoints;
+          drawKeypoints(keypoints);
+          drawSkeleton(keypoints);
+          givePoseFeedback(keypoints);
+        }
+
+        requestAnimationFrame(yogaLoop);
+      }
+
+      yogaLoop();
+    }
+
+    init();
+  </script>
+</body>
+</html>

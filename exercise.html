@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Exercise Tracker</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Segoe UI', sans-serif;
+      background-color: #f0f0f0;
+    }
+
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 0;
+    }
+
+    #counterBox, #exerciseName, #benefitsBox {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 12px;
+      z-index: 10;
+      font-size: 1.2rem;
+      text-align: center;
+    }
+
+    #exerciseName {
+      top: 4%;
+      font-size: 1.8rem;
+      background: linear-gradient(90deg, #4a90e2, #6fb1fc);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    #counterBox {
+      top: 11%;
+      background: rgba(0, 0, 0, 0.7);
+      border: 2px solid lime;
+    }
+
+    #benefitsBox {
+      bottom: 4%;
+      background: rgba(255, 255, 255, 0.95);
+      color: #333;
+      font-size: 1rem;
+      max-width: 90%;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      border-left: 4px solid #4a90e2;
+    }
+
+    #goBack {
+      position: absolute;
+      top: 4%;
+      left: 4%;
+      z-index: 20;
+      background: #4a90e2;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 1rem;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+    }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+</head>
+<body>
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+  <div id="goBack" onclick="window.location.href='index.html'">⬅ Go Back</div>
+  <div id="exerciseName">Loading...</div>
+  <div id="counterBox">Reps: 0</div>
+  <div id="benefitsBox"></div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const exerciseNameBox = document.getElementById("exerciseName");
+    const counterBox = document.getElementById("counterBox");
+    const benefitsBox = document.getElementById("benefitsBox");
+
+    let detector, repCount = 0, direction = null;
+
+    const exercise = new URLSearchParams(window.location.search).get('exercise')?.toLowerCase() || 'squat';
+
+    const exerciseBenefits = {
+      squat: "💪 Squats strengthen your legs, glutes, and core. Great for posture and balance!",
+      pushup: "🧱 Push-ups build upper body and core strength. Improves endurance and stamina.",
+      lunges: "🡵 Lunges tone your legs and glutes, and improve flexibility and balance.",
+      jumpingjacks: "🔥 Jumping Jacks boost cardio, heart rate, and burn calories efficiently.",
+      plank: "🧘 Planks strengthen your core, improve posture, and reduce back pain.",
+      clapping: "👏 Seated claps improve coordination, shoulder mobility, and upper body movement.",
+    };
+
+    async function setupCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        video: { 
+          facingMode: 'user', 
+          width: { ideal: 1280 }, 
+          height: { ideal: 720 }
+        }
+      });
+      video.srcObject = stream;
+      return new Promise(resolve => {
+        video.onloadedmetadata = () => resolve(video);
+      });
+    }
+
+    function getAngle(p1, p2, p3) {
+      const radians = Math.atan2(p3.y - p2.y, p3.x - p2.x) - Math.atan2(p1.y - p2.y, p1.x - p2.x);
+      let angle = Math.abs(radians * 180.0 / Math.PI);
+      return angle > 180 ? 360 - angle : angle;
+    }
+
+    function drawKeypoints(keypoints) {
+      keypoints.forEach(kp => {
+        if (kp.score > 0.5) {
+          ctx.beginPath();
+          ctx.arc(kp.x, kp.y, 6, 0, 2 * Math.PI);
+          ctx.fillStyle = "#00ffcc";
+          ctx.shadowColor = "#00ffee";
+          ctx.shadowBlur = 10;
+          ctx.fill();
+        }
+      });
+    }
+
+    function drawSkeleton(keypoints) {
+      const connections = [
+        [0, 1], [1, 3], [0, 2], [2, 4],
+        [5, 7], [7, 9], [6, 8], [8, 10],
+        [5, 6], [5, 11], [6, 12],
+        [11, 13], [13, 15], [12, 14], [14, 16],
+        [11, 12]
+      ];
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#ffffff";
+      ctx.shadowBlur = 4;
+      connections.forEach(([i, j]) => {
+        if (keypoints[i].score > 0.5 && keypoints[j].score > 0.5) {
+          ctx.beginPath();
+          ctx.moveTo(keypoints[i].x, keypoints[i].y);
+          ctx.lineTo(keypoints[j].x, keypoints[j].y);
+          ctx.stroke();
+        }
+      });
+    }
+
+    function detectReps(keypoints) {
+      const leftHip = keypoints[11], leftKnee = keypoints[13], leftAnkle = keypoints[15];
+      const rightHip = keypoints[12], rightKnee = keypoints[14], rightAnkle = keypoints[16];
+      const leftWrist = keypoints[9], rightWrist = keypoints[10];
+
+      const avgKneeAngle = (getAngle(leftHip, leftKnee, leftAnkle) + getAngle(rightHip, rightKnee, rightAnkle)) / 2;
+
+      switch (exercise) {
+        case "squat":
+        case "lunges":
+          if (avgKneeAngle < 90 && direction === "up") {
+            repCount++;
+            direction = "down";
+          } else if (avgKneeAngle > 160) {
+            direction = "up";
+          }
+          break;
+
+        case "pushup":
+          const leftElbow = getAngle(keypoints[5], keypoints[7], keypoints[9]);
+          const rightElbow = getAngle(keypoints[6], keypoints[8], keypoints[10]);
+          const avgElbow = (leftElbow + rightElbow) / 2;
+          if (avgElbow < 90 && direction === "up") {
+            repCount++;
+            direction = "down";
+          } else if (avgElbow > 150) {
+            direction = "up";
+          }
+          break;
+
+        case "jumpingjacks":
+          const handsUp = leftWrist.y < keypoints[1].y && rightWrist.y < keypoints[2].y;
+          if (handsUp && direction === "down") {
+            repCount++;
+            direction = "up";
+          } else if (!handsUp) {
+            direction = "down";
+          }
+          break;
+
+        case "clapping":
+          const xDist = Math.abs(leftWrist.x - rightWrist.x);
+          const yDist = Math.abs(leftWrist.y - rightWrist.y);
+          if (xDist < 60 && yDist < 60 && direction === "open") {
+            repCount++;
+            direction = "clap";
+            ctx.beginPath();
+            ctx.arc((leftWrist.x + rightWrist.x) / 2, (leftWrist.y + rightWrist.y) / 2, 20, 0, 2 * Math.PI);
+            ctx.fillStyle = "lime";
+            ctx.shadowColor = "lime";
+            ctx.shadowBlur = 20;
+            ctx.fill();
+          } else if (xDist > 120 || yDist > 100) {
+            direction = "open";
+          }
+          break;
+      }
+
+      counterBox.textContent = `Reps: ${repCount}`;
+    }
+
+    async function init() {
+      await setupCamera();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
+        modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+      });
+
+      exerciseNameBox.textContent = exercise.toUpperCase();
+      benefitsBox.textContent = exerciseBenefits[exercise] || "Let's get started!";
+
+      async function poseLoop() {
+        const poses = await detector.estimatePoses(video);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (poses.length > 0) {
+          const keypoints = poses[0].keypoints;
+          drawKeypoints(keypoints);
+          drawSkeleton(keypoints);
+          detectReps(keypoints);
+        }
+
+        requestAnimationFrame(poseLoop);
+      }
+
+      poseLoop();
+    }
+
+    init();
+  </script>
+</body>
+</html>

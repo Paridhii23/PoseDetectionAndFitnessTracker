@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Pose Detection and Fitness Tracker</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      margin: 0;
+      background: linear-gradient(to right, #f7f9fb, #e3f2fd);
+      color: #333;
+      text-align: center;
+      transition: background 0.3s ease;
+    }
+    header {
+      padding: 2rem 1rem;
+      background: #4a90e2;
+      color: white;
+    }
+    .container {
+      padding: 2rem;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .selector-section {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2rem;
+      margin-bottom: 2rem;
+    }
+    .select-box {
+      flex: 1 1 400px;
+      background: #fff;
+      border-radius: 12px;
+      padding: 1.5rem;
+      box-shadow: 0 6px 15px rgba(0,0,0,0.1);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+    .select-box:hover {
+      transform: scale(1.02);
+      box-shadow: 0 10px 20px rgba(0,0,0,0.15);
+    }
+    .select-title {
+      color: #4a90e2;
+      font-size: 1.4rem;
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+    select {
+      padding: 10px 16px;
+      font-size: 1rem;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      width: 100%;
+      background-color: white;
+      transition: all 0.3s ease;
+      appearance: none;
+    }
+    select:hover { background-color: #e6f0ff; }
+    select option {
+      background-color: white;
+      color: black;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 1rem;
+      border-radius: 8px;
+      border: none;
+      background-color: #4a90e2;
+      color: white;
+      cursor: pointer;
+      transition: background-color 0.3s ease, transform 0.2s ease;
+      margin-top: 1rem;
+    }
+    button:hover:enabled {
+      background-color: #357acc;
+      transform: scale(1.05);
+    }
+    button:disabled {
+      background-color: #ccc;
+      cursor: not-allowed;
+    }
+    .description-box {
+      background: #fdfdfd;
+      padding: 1rem;
+      margin-top: 1rem;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+      text-align: left;
+      display: none;
+      max-width: 600px;
+      margin-left: auto;
+      margin-right: auto;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+    .description-box.show {
+      display: block;
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Pose Detection and Fitness Tracker</h1>
+    <p>Select an exercise or yoga pose to view step-by-step instructions</p>
+  </header>
+
+  <div class="container">
+    <div class="selector-section">
+      <!-- Exercise Selection -->
+      <div class="select-box">
+        <div class="select-title">🏋️ Select an Exercise:</div>
+        <select id="exerciseSelect" onchange="showDescription('exercise')">
+          <option value="">-- Choose an exercise --</option>
+          <option value="squats">🧍‍♂️ Squats</option>
+          <option value="pushups">🙇 Push-Ups</option>
+          <option value="lunges">🦵 Lunges</option>
+          <option value="jumpingjacks">🤸 Jumping Jacks</option>
+          <option value="planks">🧘 Planks</option>
+          <option value="clapping">👏 Seated Clapping</option>
+        </select>
+        <div class="description-box" id="exerciseDescription"></div>
+        <button id="startExerciseBtn" onclick="startExercise()" disabled>Start Exercise</button>
+      </div>
+
+      <!-- Yoga Pose Selection -->
+      <div class="select-box">
+        <div class="select-title">🧘 Select a Yoga Pose:</div>
+        <select id="yogaSelect" onchange="showDescription('yoga')">
+          <option value="">-- Choose a yoga pose --</option>
+          <option value="mountain">⛰️ Mountain Pose</option>
+          <option value="tree">🌳 Tree Pose</option>
+          <option value="padmasan">🪷 Padmasan</option>
+          <option value="cobra">🐍 Cobra Pose</option>
+          <option value="child">🧒 Child Pose</option>
+          <option value="vajrasan">🙏 Vajrasan</option>
+        </select>
+        <div class="description-box" id="yogaDescription"></div>
+        <button id="startYogaBtn" onclick="startYoga()" disabled>Start Yoga</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const descriptions = {
+      exercise: {
+        squats: "✅ Stand with feet shoulder-width apart.\n✅ Lower your hips until thighs are parallel to the floor.\n✅ Push through heels to stand back up.",
+        pushups: "✅ Start in a plank position.\n✅ Lower your body until chest nearly touches the floor.\n✅ Push back up to the start position.",
+        lunges: "✅ Step forward with one leg.\n✅ Lower your body until both knees form 90-degree angles.\n✅ Push back up and alternate legs.",
+        jumpingjacks: "✅ Stand straight with arms at sides.\n✅ Jump while raising arms and spreading legs.\n✅ Return to start position and repeat.",
+        planks: "✅ Get into forearm plank position.\n✅ Keep back straight and abs tight.\n✅ Hold for as long as possible.",
+        clapping: "✅ Sit on a chair upright.\n✅ Extend arms forward and clap in rhythm.\n✅ Maintain posture and repeat."
+      },
+      yoga: {
+        mountain: "✅ Stand tall with feet together.\n✅ Engage thighs, lift chest, and keep arms at sides.\n✅ Breathe deeply.",
+        tree: "✅ Stand on one leg.\n✅ Place foot on inner thigh of the opposite leg.\n✅ Hands together in prayer position above head.",
+        padmasan: "✅ Sit cross-legged with feet on opposite thighs.\n✅ Keep spine straight and hands on knees.\n✅ Focus on breathing.",
+        cobra: "✅ Lie on your stomach.\n✅ Place hands under shoulders and lift chest.\n✅ Keep elbows close and look upward.",
+        child: "✅ Kneel and sit back on heels.\n✅ Stretch arms forward on the floor.\n✅ Relax your forehead to the mat.",
+        vajrasan: "✅ Sit on heels with knees together.\n✅ Keep back straight and hands on thighs.\n✅ Breathe gently."
+      }
+    };
+
+    function showDescription(type) {
+      const selectId = type === 'exercise' ? 'exerciseSelect' : 'yogaSelect';
+      const descId = type === 'exercise' ? 'exerciseDescription' : 'yogaDescription';
+      const buttonId = type === 'exercise' ? 'startExerciseBtn' : 'startYogaBtn';
+
+      const selected = document.getElementById(selectId).value;
+      const descBox = document.getElementById(descId);
+      const startBtn = document.getElementById(buttonId);
+
+      if (selected && descriptions[type][selected]) {
+        descBox.innerText = descriptions[type][selected];
+        descBox.classList.add("show");
+        startBtn.disabled = false;
+      } else {
+        descBox.classList.remove("show");
+        descBox.style.display = 'none';
+        startBtn.disabled = true;
+      }
+    }
+
+    function startExercise() {
+      const exerciseType = document.getElementById('exerciseSelect').value;
+      if (exerciseType) {
+        window.location.href = `exercise.html?exercise=${exerciseType}`;
+      }
+    }
+
+    function startYoga() {
+      const yogaType = document.getElementById('yogaSelect').value;
+      if (yogaType) {
+        window.location.href = `yoga.html?pose=${yogaType}`;
+      }
+    }
+  </script>
+</body>
+</html>
